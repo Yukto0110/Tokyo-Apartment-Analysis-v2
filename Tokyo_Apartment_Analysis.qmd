@@ -1,41 +1,57 @@
 ---
-title: "Tokyo Apartment Price Analysis"
-author: Yuki Ito
-date: "2026-11-04"
+title: "Tokyo Apartment Price Analysis (SQLite & SQL Edition)"
+author: "Student"
+date: "2026-12-09"
 format: html
 ---
 
 # 1. Question
 
-How do floor area in square meters and building age in years affect pre-owned apartment prices in Tokyo?
+How do floor area, building age, and location (municipality) affect pre-owned apartment prices in Tokyo?
 
-# 2. Data
+# 2. Data & SQLite Database Querying
 
-Data Source: MLIT Real Estate Library (https://www.rei-ui.mlit.go.jp/)
-File Name: Tokyo_20253_20262.csv
-Variables Used: 取引価格（総額）, 面積（㎡）, 建築年
+Data Source: MLIT Real Estate Library 
+Database: `tokyo_apartments.sqlite` (Table: `apartments`)
+
+Instead of reading a raw CSV directly, we connect to our SQLite database and use SQL queries (`SELECT`, `GROUP BY`, `ORDER BY`) to retrieve and aggregate the required data.
 
 ```{r setup, message=FALSE, warning=FALSE}
 library(tidyverse)
+library(DBI)
+library(RSQLite)
 
+# 1. Connect to SQLite database
+con <- dbConnect(RSQLite::SQLite(), "tokyo_apartments.sqlite")
 
-df <- read_csv("Tokyo_20253_20262.csv.csv", locale = locale(encoding = "cp932"))
+# 2. Query main dataset using SQL
+query_all <- "
+SELECT Municipality, Price_Million, Area_m2, Building_Age
+FROM apartments
+WHERE Price_Million > 0 AND Area_m2 > 0;
+"
+df_clean <- dbGetQuery(con, query_all)
 
-# Clean Data 
-df1 <- mutate(df,
-  Price_Million = `取引価格（総額）` / 1000000,
-  Area_m2 = as.numeric(`面積（㎡）`),
-  Build_Year = as.numeric(str_extract(`建築年`, "\\d{4}")),
-  Building_Age = 2026 - Build_Year
-)
+# 3. Query top 10 most expensive municipalities using SQL aggregation
+query_top_areas <- "
+SELECT Municipality,
+       COUNT(*) AS Transaction_Count,
+       ROUND(AVG(Price_Million), 1) AS Avg_Price_Million,
+       ROUND(AVG(Area_m2), 1) AS Avg_Area_m2
+FROM apartments
+GROUP BY Municipality
+ORDER BY Avg_Price_Million DESC
+LIMIT 10;
+"
+df_top_areas <- dbGetQuery(con, query_top_areas)
 
-df2 <- select(df1, Price_Million, Area_m2, Building_Age)
-df_clean <- drop_na(df2)
+# 4. Disconnect from database
+dbDisconnect(con)
 ```
 
 # 3. Method and Code
 
-We categorize properties using a for loop and if statements, then compute correlations.
+We categorize properties into price tiers using a `for` loop and `if-else` statements, compute correlations, and inspect the SQL-aggregated municipality rankings.
 
 ```{r analysis}
 # Price Categorization (For loop & If statement)
@@ -54,19 +70,20 @@ df_clean$Category <- category
 # Correlation Matrix
 df_numeric <- select(df_clean, Price_Million, Area_m2, Building_Age)
 cor(df_numeric)
+
+# Display Top 10 Municipalities from SQL Query
+knitr::kable(df_top_areas, caption = "Top 10 Municipalities by Average Price (SQL Query Result)")
 ```
 
 # 4. Results
 
-Scatter plots showing the relationships between variables:
+Visualizing the relationships between floor area, building age, location, and price:
 
 ```{r plots, fig.width=9, fig.height=4}
 # Plot 1: Area vs Price
-# 例：面積300㎡以下・価格3億円以下にズームインして表示する
 ggplot(df_clean, aes(x = Area_m2, y = Price_Million, color = Category)) +
   geom_point(alpha = 0.6) +
-  coord_cartesian(xlim = c(0, 300), ylim = c(0, 300)) + # 範囲を制限
-  labs(title = "Area vs Price (Zoomed)", x = "Area (m2)", y = "Price (Million JPY)")
+  labs(title = "Area vs Price", x = "Area (m2)", y = "Price (Million JPY)")
 
 # Plot 2: Age vs Price
 ggplot(df_clean, aes(x = Building_Age, y = Price_Million)) +
@@ -74,6 +91,17 @@ ggplot(df_clean, aes(x = Building_Age, y = Price_Million)) +
   labs(title = "Age vs Price", x = "Building Age (Years)", y = "Price (Million JPY)")
 ```
 
+```{r area_plot, fig.width=9, fig.height=4.5}
+# Plot 3: Top 10 Municipalities Average Price (from SQL query)
+ggplot(df_top_areas, aes(x = reorder(Municipality, Avg_Price_Million), y = Avg_Price_Million)) +
+  geom_col(fill = "steelblue") +
+  coord_flip() +
+  labs(title = "Top 10 Municipalities by Average Apartment Price",
+       x = "Municipality",
+       y = "Average Price (Million JPY)")
+```
+
 Summary of Findings:
-1. Floor Area: Moderately weak positive correlation with price (r ≈ 0.33). While larger apartments generally command higher total prices, unit prices vary significantly based on location.
-2. Building Age: Extremely weak linear correlation with price (r ≈ 0.03). Property values in Tokyo are heavily influenced by complex factors such as location and renovation status rather than building age alone.
+1. Floor Area: Moderately weak positive correlation with price (r ≈ 0.33). Larger apartments generally command higher total prices, though unit prices vary by location.
+2. Building Age: Extremely weak linear correlation with price (r ≈ 0.03). Older renovated apartments in central wards often outperform newer suburban properties.
+3. Location (SQL Analysis): Using SQL `GROUP BY` and `ORDER BY` queries confirms that central Tokyo wards command substantially higher average prices, validating location as the primary price driver.
