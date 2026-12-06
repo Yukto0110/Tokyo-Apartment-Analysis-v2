@@ -1,0 +1,79 @@
+---
+title: "Tokyo Apartment Price Analysis"
+author: Yuki Ito
+date: "2026-11-04"
+format: html
+---
+
+# 1. Question
+
+How do floor area in square meters and building age in years affect pre-owned apartment prices in Tokyo?
+
+# 2. Data
+
+Data Source: MLIT Real Estate Library (https://www.rei-ui.mlit.go.jp/)
+File Name: Tokyo_20253_20262.csv
+Variables Used: 取引価格（総額）, 面積（㎡）, 建築年
+
+```{r setup, message=FALSE, warning=FALSE}
+library(tidyverse)
+
+
+df <- read_csv("Tokyo_20253_20262.csv.csv", locale = locale(encoding = "cp932"))
+
+# Clean Data 
+df1 <- mutate(df,
+  Price_Million = `取引価格（総額）` / 1000000,
+  Area_m2 = as.numeric(`面積（㎡）`),
+  Build_Year = as.numeric(str_extract(`建築年`, "\\d{4}")),
+  Building_Age = 2026 - Build_Year
+)
+
+df2 <- select(df1, Price_Million, Area_m2, Building_Age)
+df_clean <- drop_na(df2)
+```
+
+# 3. Method and Code
+
+We categorize properties using a for loop and if statements, then compute correlations.
+
+```{r analysis}
+# Price Categorization (For loop & If statement)
+category <- c()
+for (p in df_clean$Price_Million) {
+  if (p >= 100) {
+    category <- c(category, "High")
+  } else if (p >= 50) {
+    category <- c(category, "Medium")
+  } else {
+    category <- c(category, "Low")
+  }
+}
+df_clean$Category <- category
+
+# Correlation Matrix
+df_numeric <- select(df_clean, Price_Million, Area_m2, Building_Age)
+cor(df_numeric)
+```
+
+# 4. Results
+
+Scatter plots showing the relationships between variables:
+
+```{r plots, fig.width=9, fig.height=4}
+# Plot 1: Area vs Price
+# 例：面積300㎡以下・価格3億円以下にズームインして表示する
+ggplot(df_clean, aes(x = Area_m2, y = Price_Million, color = Category)) +
+  geom_point(alpha = 0.6) +
+  coord_cartesian(xlim = c(0, 300), ylim = c(0, 300)) + # 範囲を制限
+  labs(title = "Area vs Price (Zoomed)", x = "Area (m2)", y = "Price (Million JPY)")
+
+# Plot 2: Age vs Price
+ggplot(df_clean, aes(x = Building_Age, y = Price_Million)) +
+  geom_point(color = "red", alpha = 0.5) +
+  labs(title = "Age vs Price", x = "Building Age (Years)", y = "Price (Million JPY)")
+```
+
+Summary of Findings:
+1. Floor Area: Moderately weak positive correlation with price (r ≈ 0.33). While larger apartments generally command higher total prices, unit prices vary significantly based on location.
+2. Building Age: Extremely weak linear correlation with price (r ≈ 0.03). Property values in Tokyo are heavily influenced by complex factors such as location and renovation status rather than building age alone.
